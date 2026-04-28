@@ -1,0 +1,7 @@
+node_modules
+.DS_Store
+
+# Build output produced by the smoke-test workflow
+examples/hello-prebuilt/dist
+
+.claude/settings.local.json

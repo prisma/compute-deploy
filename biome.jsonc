@@ -1,0 +1,31 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.4.13/schema.json",
+  "files": {
+    "includes": [
+      "scripts/**",
+      "examples/**/*.{ts,json}",
+      "!**/dist",
+      "!**/node_modules",
+      "biome.jsonc",
+      "tsconfig*.json",
+      "package.json"
+    ]
+  },
+  "formatter": {
+    "indentStyle": "space",
+    "indentWidth": 2
+  },
+  "linter": {
+    "rules": {
+      "recommended": true,
+      "correctness": {
+        "noUnusedImports": "warn"
+      },
+      "complexity": {
+        // TypeScript noPropertyAccessFromIndexSignature requires bracket notation,
+        // but Biome useLiteralKeys wants dot notation - disable Biome rule
+        "useLiteralKeys": "off"
+      }
+    }
+  }
+}

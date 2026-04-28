@@ -1,0 +1,217 @@
+name: "Deploy to Prisma Compute"
+description: "Build and deploy applications to Prisma Compute using the CLI"
+
+branding:
+  icon: "upload-cloud"
+  color: "blue"
+
+inputs:
+  api-token:
+    description: "Prisma API service token (workspace-scoped, stored as a GitHub secret)"
+    required: true
+  compute-service-id:
+    description: "Target compute service ID to deploy to"
+    required: true
+  app-path:
+    description: "Path to the application directory"
+    required: false
+    default: "."
+  entrypoint:
+    description: "Application entrypoint file (auto-detected from package.json if omitted)"
+    required: false
+  env-vars:
+    description: "Runtime environment variables as newline-separated KEY=VALUE pairs"
+    required: false
+  api-url:
+    description: "Management API base URL override"
+    required: false
+  timeout:
+    description: "Seconds to wait for the version to reach running status"
+    required: false
+    default: "120"
+  build-type:
+    description: "Build strategy: auto (default), bun, or nextjs"
+    required: false
+    default: "auto"
+  artifact-path:
+    description: "Path to pre-built application output directory (enables skip-build mode; requires entrypoint)"
+    required: false
+  bun-install:
+    description: >
+      Control Bun setup and dependency installation.
+      'auto' (default): Sets up Bun only if not already on PATH. Installs dependencies when node_modules is missing. Skips install when artifact-path is set.
+      'true': Always sets up Bun and installs dependencies.
+      'false': Skips both Bun setup and dependency installation.
+    required: false
+    default: "auto"
+  github-deployment:
+    description: >
+      Control GitHub Deployment tracking.
+      'auto' (default): Creates a GitHub Deployment and updates its status on completion. Silently skips if the token lacks 'deployments: write' permission.
+      'true': Same as auto but fails the workflow if the deployment status cannot be reported.
+      'false': Disables GitHub Deployment tracking entirely.
+    required: false
+    default: "auto"
+  environment:
+    description: >
+      GitHub environment name for deployment tracking (e.g. 'production', 'staging', 'preview').
+      When empty (default), auto-detects based on branch: main/master → 'production', others → 'preview'.
+    required: false
+    default: ""
+  skip-promote:
+    description: "Deploy the new version without promoting it to the service endpoint"
+    required: false
+    default: "false"
+  destroy-old-version:
+    description: "Delete the old version after stopping it"
+    required: false
+    default: "false"
+  github-token:
+    description: "GitHub token for creating deployment statuses. Defaults to the automatic GITHUB_TOKEN."
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  version-id:
+    description: "The created compute version ID (e.g. cpv_...)"
+    value: ${{ steps.deploy.outputs.version-id }}
+  version-endpoint-domain:
+    description: "The version-specific endpoint domain"
+    value: ${{ steps.deploy.outputs.version-endpoint-domain }}
+  service-endpoint-domain:
+    description: "The stable service endpoint domain"
+    value: ${{ steps.deploy.outputs.service-endpoint-domain }}
+  deployment-id:
+    description: "The GitHub Deployment ID (empty if tracking was skipped or unavailable)"
+    value: ${{ steps.create-deployment.outputs.deployment-id }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Mask API token
+      shell: bash
+      run: |
+        # Mask API token
+        if [ -z "$INPUT_API_TOKEN" ]; then
+          echo "::error::api-token input is required"
+          exit 1
+        fi
+        echo "::add-mask::${INPUT_API_TOKEN}"
+      env:
+        INPUT_API_TOKEN: ${{ inputs.api-token }}
+
+    - name: Validate inputs
+      shell: bash
+      run: |
+        # Validate inputs
+        if [ -z "$INPUT_COMPUTE_SERVICE_ID" ]; then
+          echo "::error::compute-service-id input is required"
+          exit 1
+        fi
+        if [ -n "$INPUT_ARTIFACT_PATH" ] && [ -z "$INPUT_ENTRYPOINT" ]; then
+          echo "::error::entrypoint is required when artifact-path is provided (skip-build mode)"
+          exit 1
+        fi
+      env:
+        INPUT_COMPUTE_SERVICE_ID: ${{ inputs.compute-service-id }}
+        INPUT_ARTIFACT_PATH: ${{ inputs.artifact-path }}
+        INPUT_ENTRYPOINT: ${{ inputs.entrypoint }}
+
+    - name: Detect environment
+      id: detect
+      if: inputs.bun-install == 'auto'
+      shell: bash
+      run: |
+        # Detect environment
+        if command -v bun &> /dev/null; then
+          echo "has-bun=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "has-bun=false" >> "$GITHUB_OUTPUT"
+        fi
+        if [ -n "$INPUT_ARTIFACT_PATH" ] || [ -d "$APP_PATH/node_modules" ]; then
+          echo "needs-install=false" >> "$GITHUB_OUTPUT"
+        else
+          echo "needs-install=true" >> "$GITHUB_OUTPUT"
+        fi
+      env:
+        INPUT_ARTIFACT_PATH: ${{ inputs.artifact-path }}
+        APP_PATH: ${{ inputs.app-path }}
+
+    - name: Setup Bun
+      if: >-
+        inputs.bun-install == 'true' ||
+        (inputs.bun-install == 'auto' && steps.detect.outputs.has-bun != 'true')
+      uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+
+    - name: Install application dependencies
+      if: >-
+        inputs.bun-install == 'true' ||
+        (inputs.bun-install == 'auto' && steps.detect.outputs.needs-install == 'true')
+      shell: bash
+      run: |
+        # Install application dependencies
+        bun install --frozen-lockfile
+      working-directory: ${{ inputs.app-path }}
+
+    - name: Install action dependencies
+      shell: bash
+      run: |
+        # Install action dependencies
+        bun install --frozen-lockfile --cwd "${GITHUB_ACTION_PATH}"
+
+    - name: Create GitHub Deployment
+      id: create-deployment
+      if: inputs.github-deployment != 'false'
+      shell: bash
+      run: |
+        # Create GitHub Deployment
+        bash "${GITHUB_ACTION_PATH}/scripts/create-deployment.sh"
+      env:
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+        INPUT_REF: ${{ github.head_ref || github.ref_name }}
+        INPUT_ENVIRONMENT: ${{ inputs.environment }}
+        INPUT_GITHUB_DEPLOYMENT: ${{ inputs.github-deployment }}
+
+    - name: Deploy
+      id: deploy
+      shell: bash
+      run: |
+        # Deploy
+        bun run "${GITHUB_ACTION_PATH}/scripts/deploy.ts"
+      env:
+        PRISMA_API_TOKEN: ${{ inputs.api-token }}
+        PRISMA_MANAGEMENT_API_URL: ${{ inputs.api-url }}
+        INPUT_COMPUTE_SERVICE_ID: ${{ inputs.compute-service-id }}
+        INPUT_APP_PATH: ${{ inputs.app-path }}
+        INPUT_ENTRYPOINT: ${{ inputs.entrypoint }}
+        INPUT_ENV_VARS: ${{ inputs.env-vars }}
+        INPUT_TIMEOUT: ${{ inputs.timeout }}
+        INPUT_BUILD_TYPE: ${{ inputs.build-type }}
+        INPUT_ARTIFACT_PATH: ${{ inputs.artifact-path }}
+        INPUT_SKIP_PROMOTE: ${{ inputs.skip-promote }}
+        INPUT_DESTROY_OLD_VERSION: ${{ inputs.destroy-old-version }}
+
+    - name: Update GitHub Deployment status
+      if: always() && steps.create-deployment.outputs.deployment-id != ''
+      shell: bash
+      run: |
+        # Update GitHub Deployment status
+        bash "${GITHUB_ACTION_PATH}/scripts/update-deployment-status.sh"
+      env:
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+        DEPLOYMENT_ID: ${{ steps.create-deployment.outputs.deployment-id }}
+        DEPLOY_OUTCOME: ${{ steps.deploy.outcome }}
+        DEPLOY_URL: ${{ steps.deploy.outputs.service-endpoint-domain || steps.deploy.outputs.version-endpoint-domain }}
+
+    - name: Write job summary
+      if: always() && steps.deploy.outcome != 'skipped'
+      shell: bash
+      run: |
+        # Write job summary
+        bash "${GITHUB_ACTION_PATH}/scripts/write-job-summary.sh"
+      env:
+        DEPLOY_OUTCOME: ${{ steps.deploy.outcome }}
+        VERSION_ID: ${{ steps.deploy.outputs.version-id }}
+        SERVICE_ENDPOINT_DOMAIN: ${{ steps.deploy.outputs.service-endpoint-domain }}
+        VERSION_ENDPOINT_DOMAIN: ${{ steps.deploy.outputs.version-endpoint-domain }}
+        ENVIRONMENT: ${{ steps.create-deployment.outputs.environment }}

@@ -1,0 +1,12 @@
+{
+  "name": "smoke-hello-prebuilt",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bun build server.ts --outdir dist --target bun",
+    "start": "bun run dist/server.js"
+  },
+  "devDependencies": {
+    "@types/bun": "latest"
+  }
+}
