@@ -8,8 +8,8 @@
     "check:types": "tsc --noEmit"
   },
   "dependencies": {
-    "@prisma/compute-sdk": "0.16.0",
-    "@prisma/management-api-sdk": "1.24.0"
+    "@prisma/compute-sdk": "0.34.0",
+    "@prisma/management-api-sdk": "1.49.0"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.4.13",
