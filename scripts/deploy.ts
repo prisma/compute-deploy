@@ -115,11 +115,11 @@ if (artifactPath) {
 
 const result = await sdk.deploy({
   strategy,
-  serviceId,
+  appId: serviceId,
   envVars,
   timeoutSeconds: timeout,
   skipPromote,
-  destroyOldVersion,
+  destroyOldDeployment: destroyOldVersion,
   progress: {
     onBuildStart() {
       console.log("Building application...");
@@ -133,8 +133,8 @@ const result = await sdk.deploy({
     onArchiveReady(sizeBytes) {
       console.log(`Artifact ready (${Math.round(sizeBytes / 1024)} KB).`);
     },
-    onVersionCreated(versionId) {
-      console.log(`Created version ${versionId}.`);
+    onDeploymentCreated(deploymentId) {
+      console.log(`Created deployment ${deploymentId}.`);
     },
     onUploadStart() {
       console.log("Uploading artifact...");
@@ -154,44 +154,44 @@ const result = await sdk.deploy({
     onPromoteStart() {
       console.log("Promoting to service endpoint...");
     },
-    onPromoted(serviceEndpointDomain) {
-      console.log(`Service endpoint: ${serviceEndpointDomain}`);
+    onPromoted(appEndpointDomain) {
+      console.log(`App endpoint: ${appEndpointDomain}`);
     },
     onPromoteFailed(error) {
       const detail = error?.message ? `: ${error.message}` : ".";
       console.log(`::error::Failed to promote service endpoint${detail}`);
     },
-    onOldVersionStopping(versionId) {
-      console.log(`Stopping old version ${versionId}...`);
+    onOldDeploymentStopping(deploymentId) {
+      console.log(`Stopping old deployment ${deploymentId}...`);
     },
-    onOldVersionStopped(versionId) {
-      console.log(`Old version ${versionId} stopped.`);
+    onOldDeploymentStopped(deploymentId) {
+      console.log(`Old deployment ${deploymentId} stopped.`);
     },
-    onOldVersionStopFailed(versionId) {
+    onOldDeploymentStopFailed(deploymentId) {
       console.log(
-        `::warning::Failed to stop old version ${versionId} (best-effort).`,
+        `::warning::Failed to stop old deployment ${deploymentId} (best-effort).`,
       );
     },
-    onOldVersionDeleting(versionId) {
-      console.log(`Deleting old version ${versionId}...`);
+    onOldDeploymentDeleting(deploymentId) {
+      console.log(`Deleting old deployment ${deploymentId}...`);
     },
-    onOldVersionDeleted(versionId) {
-      console.log(`Old version ${versionId} deleted.`);
+    onOldDeploymentDeleted(deploymentId) {
+      console.log(`Old deployment ${deploymentId} deleted.`);
     },
-    onOldVersionDeleteFailed(versionId) {
+    onOldDeploymentDeleteFailed(deploymentId) {
       console.log(
-        `::warning::Failed to delete old version ${versionId} (best-effort).`,
+        `::warning::Failed to delete old deployment ${deploymentId} (best-effort).`,
       );
     },
-    onCleanupDanglingVersion(versionId) {
-      console.log(`Cleaning up dangling version ${versionId}...`);
+    onCleanupDanglingDeployment(deploymentId) {
+      console.log(`Cleaning up dangling deployment ${deploymentId}...`);
     },
-    onCleanupDanglingVersionComplete(versionId) {
-      console.log(`Dangling version ${versionId} cleaned up.`);
+    onCleanupDanglingDeploymentComplete(deploymentId) {
+      console.log(`Dangling deployment ${deploymentId} cleaned up.`);
     },
-    onCleanupDanglingVersionFailed(versionId) {
+    onCleanupDanglingDeploymentFailed(deploymentId) {
       console.log(
-        `::warning::Failed to clean up dangling version ${versionId}.`,
+        `::warning::Failed to clean up dangling deployment ${deploymentId}.`,
       );
     },
   },
@@ -202,33 +202,33 @@ if (result.isErr()) {
   process.exit(1);
 }
 
-const { versionId, versionEndpointDomain, serviceEndpointDomain } =
+const { deploymentId, deploymentEndpointDomain, appEndpointDomain } =
   result.value;
 
-if (!versionId || !versionEndpointDomain) {
+if (!deploymentId || !deploymentEndpointDomain) {
   console.error(
-    "::error::Deploy succeeded but returned incomplete result — missing versionId or versionEndpointDomain",
+    "::error::Deploy succeeded but returned incomplete result — missing deploymentId or deploymentEndpointDomain",
   );
   process.exit(1);
 }
 
-console.log(`Deployed version ${versionId}`);
-if (serviceEndpointDomain) {
-  console.log(`Service endpoint domain: ${serviceEndpointDomain}`);
+console.log(`Deployed ${deploymentId}`);
+if (appEndpointDomain) {
+  console.log(`App endpoint domain: ${appEndpointDomain}`);
 }
-console.log(`Version endpoint: ${versionEndpointDomain}`);
+console.log(`Deployment endpoint: ${deploymentEndpointDomain}`);
 
 const outputFile = process.env.GITHUB_OUTPUT;
 if (outputFile) {
-  appendFileSync(outputFile, `version-id=${versionId}\n`);
+  appendFileSync(outputFile, `version-id=${deploymentId}\n`);
   appendFileSync(
     outputFile,
-    `version-endpoint-domain=${versionEndpointDomain}\n`,
+    `version-endpoint-domain=${deploymentEndpointDomain}\n`,
   );
-  if (serviceEndpointDomain) {
+  if (appEndpointDomain) {
     appendFileSync(
       outputFile,
-      `service-endpoint-domain=${serviceEndpointDomain}\n`,
+      `service-endpoint-domain=${appEndpointDomain}\n`,
     );
   }
 }
